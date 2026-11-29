@@ -12,7 +12,7 @@ it("rejects changed revisions, duplicates, oversized data and unsupported versio
   expect(() => parseBookmarks(exportBookmarks([{ ...bookmark(), revision: JSON.stringify({ ...demoSong, title: "other" }) }]))).toThrow();
   expect(() => parseBookmarks(exportBookmarks([bookmark(), bookmark()]))).toThrow();
   expect(() => parseBookmarks(" ".repeat(128 * 1024 + 1))).toThrow();
-  expect(() => parseBookmarks('{"version":2,"bookmarks":[]}')).toThrow();
+  expect(() => parseBookmarks('{"version":3,"bookmarks":[]}')).toThrow();
 });
 it("fresh writes merge stale tabs and preserve concurrent additions on delete", async () => {
   const db = storage(), a = new PracticeBookmarksStore(() => db), b = new PracticeBookmarksStore(() => db);
@@ -60,5 +60,48 @@ it("checks the commit guard inside a delayed lock and preserves another tab's bo
     current = false; release(run());
     expect(await pending).toBe(false);
     expect(parseBookmarks(db.getItem()).map(b => b.id)).toEqual(["another-tab"]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+
+it("round trips fractional v2 passages and keeps whole-piece v1 backups readable", () => {
+  const passage = { ...bookmark("phrase"), range: { start: 0.375, end: 1.125 } };
+  const source = exportBookmarks([bookmark(), passage]);
+  expect(JSON.parse(source).version).toBe(2);
+  expect(parseBookmarks(source)).toEqual([bookmark(), passage]);
+  expect(JSON.parse(exportBookmarks([bookmark()])).version).toBe(1);
+  expect(parseBookmarks(exportBookmarks([bookmark()]))).toEqual([bookmark()]);
+  expect(() => parseBookmarks(JSON.stringify({ version: 1, bookmarks: [passage] }))).toThrow();
+});
+
+it.each([null, [], { start: "0.375", end: 1 }, { start: -1, end: 1 }, { start: 1, end: 1 }, { start: 1 }, { start: 1, end: 0 }])
+("rejects malformed v2 range %j", range => {
+  expect(() => parseBookmarks(JSON.stringify({ version: 2, bookmarks: [{ ...bookmark(), range }] }))).toThrow();
+});
+
+it("does not downgrade the storage envelope or delete a different saved window", async () => {
+  const db = storage(), store = new PracticeBookmarksStore(() => db);
+  const ranged = { ...bookmark("ranged"), range: { start: 0.375, end: 1.125 } };
+  vi.stubGlobal("navigator", { locks: { request: async (_name: string, fn: () => boolean) => fn() } });
+  try { expect(await store.change([bookmark(), ranged])).toBe(true); }
+  finally { vi.unstubAllGlobals(); }
+  const before = db.getItem();
+  expect(await store.change([], { ...ranged, range: { start: 0, end: 1 } })).toBe(false);
+  expect(db.getItem()).toBe(before);
+  expect(await store.change([], ranged)).toBe(true);
+  expect(JSON.parse(db.getItem()!).version).toBe(2);
+  expect(parseBookmarks(db.getItem())).toEqual([bookmark()]);
+});
+
+
+it("refuses the first ranged write without cross-tab coordination, preserving v1 bytes", async () => {
+  const db = storage(), store = new PracticeBookmarksStore(() => db);
+  const v1 = exportBookmarks([bookmark()]);
+  db.setItem(BOOKMARKS_KEY, v1);
+  vi.stubGlobal("navigator", {});
+  try {
+    expect(await store.change([{ ...bookmark("range"), range: { start: 0.375, end: 1.125 } }])).toBe(false);
+    expect(store.getSnapshot().message).toContain("cannot safely upgrade");
+    expect(db.getItem()).toBe(v1);
   } finally { vi.unstubAllGlobals(); }
 });

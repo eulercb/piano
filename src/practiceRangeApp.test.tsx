@@ -98,18 +98,37 @@ it.each(['Listen & explore', 'Find the rhythm', 'Play a recital'])('records only
   expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
 });
 
-it('does not save a range as a whole-piece bookmark, and restores a legacy bookmark as a stopped whole-piece plan', async () => {
+it('saves an exact passage before playback and reopens it paused after reload', async () => {
+  vi.stubGlobal('navigator', { locks: { request: async (_name: string, fn: () => boolean) => fn() } });
   localStorage.setItem(BOOKMARKS_KEY, exportBookmarks([{ id: 'whole', name: 'Whole original', songId: original.id, title: original.title, revision: await songRevision(original), hand: 'right', mode: 'melody', speed: 50, countIn: false, repeat: false }]));
-  const before = localStorage.getItem(BOOKMARKS_KEY);
-  render(<App />); chooseOriginal(); range('1', '2.2'); muteAndStart(); click('Practice setup');
-  fireEvent.change(screen.getByRole('textbox', { name: 'Bookmark name' }), { target: { value: 'Unsafe range bookmark' } });
-  expect((screen.getByRole('button', { name: 'Save practice bookmark' }) as HTMLButtonElement).disabled).toBe(true);
-  expect(screen.getByText(/Temporary practice ranges are not stored in bookmarks/)).toBeTruthy();
-  click('Done'); click('My library'); click('Open Whole original');
-  await screen.findByRole('heading', { name: 'Let’s play a little.' });
-  expect(screen.getByRole('button', { name: 'Whole piece' }).getAttribute('aria-pressed')).toBe('true');
+  const first = render(<App />); chooseOriginal(); range('0.5', '1.25');
+  click(/^Right hand/); click(/^50%/);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Bookmark name' }), { target: { value: 'Short right' } });
+  click('Save practice bookmark');
+  await screen.findByRole('button', { name: 'Open Short right' });
+  const saved = localStorage.getItem(BOOKMARKS_KEY)!;
+  expect(JSON.parse(saved)).toMatchObject({ version: 2, bookmarks: [{ id: 'whole' }, { range: { start: 0.5, end: 1.25 }, hand: 'right', speed: 50 }] });
+  expect(localStorage.getItem(HISTORY_KEY)).toBeNull();
+  first.unmount(); render(<App />); click('My library'); click('Open Short right');
+  await screen.findByText(/Bookmark opened at the passage start, paused/);
+  expect((screen.getByRole('spinbutton', { name: 'Start (seconds)' }) as HTMLInputElement).value).toBe('0.5');
+  expect((screen.getByRole('spinbutton', { name: 'End (seconds)' }) as HTMLInputElement).value).toBe('1.25');
+  expect(screen.getByRole('button', { name: /^Right hand/ }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: /^50%/ }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-  expect(localStorage.getItem(BOOKMARKS_KEY)).toBe(before); expect(localStorage.getItem(SONGS_KEY)).toBe(bytes);
+  click('Open Whole original');
+  await screen.findByText(/Bookmark opened at the beginning, paused/);
+  expect(screen.getByRole('button', { name: 'Whole piece' }).getAttribute('aria-pressed')).toBe('true');
+  expect(localStorage.getItem(BOOKMARKS_KEY)).toBe(saved); expect(localStorage.getItem(SONGS_KEY)).toBe(bytes);
+  vi.unstubAllGlobals();
+});
+
+it('refuses a restored range with no eligible attack for its hand', async () => {
+  localStorage.setItem(BOOKMARKS_KEY, exportBookmarks([{ id: 'bad', name: 'Wrong hand', songId: original.id, title: original.title, revision: await songRevision(original), hand: 'left', mode: 'melody', speed: 50, countIn: false, repeat: false, range: { start: 0.5, end: 1.25 } }]));
+  render(<App />); click('My library'); click('Open Wrong hand');
+  await screen.findByText(/No notes start in this passage for the bookmarked hand/);
+  expect(screen.getByRole('heading', { name: 'On your music stand' })).toBeTruthy();
+  expect(localStorage.getItem(SONGS_KEY)).toBe(bytes);
 });
 
 it('keeps range and unsaved fingering when replacement is canceled, but clears the range on confirmed replacement', async () => {

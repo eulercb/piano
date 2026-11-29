@@ -22,8 +22,8 @@ Invalid fields and hands without eligible note attacks cannot start practice.
   controls support exact fractional endpoints. Change plan cancels playback
   and pending audio, retains the range, and never automatically resumes.
 - Studio preview is whole-song. Visiting Studio without editing retains the
-  plan. Editing, replacing the piece, or restoring a bookmark clears the old
-  range. A canceled dirty-replacement prompt preserves both draft and range.
+  plan. Editing or replacing the piece clears the range. Restoring a bookmark replaces
+  the current range with its saved range or whole-piece plan. A canceled dirty-replacement prompt preserves both draft and range.
 - The reading score remains complete. Cursor and tempo changes keep absolute
   source coordinates; at the endpoint the cursor can show the next written
   position, which is still excluded from playback/grading. No partial score
@@ -42,9 +42,14 @@ selected window for the following pass. Fractional intervals are displayed
 without calling a partial interval a whole-piece accomplishment.
 
 Results suggestions only offer hands containing attacks in the selected window.
-They restart paused at its start. Bookmark v1 cannot represent a temporary
-range: saving is disabled with an explanation, rather than silently bookmarking
-other music. Existing bookmarks still restore whole-piece plans unchanged.
+They restart paused at its start. Practice bookmarks save an exact optional range with the saved song revision, hand
+and pace. Restoring opens the plan paused; it rejects stale, out-of-bounds or
+hand-empty passages. Existing v1 backups still restore whole-piece plans. A ranged
+bookmark writes a v2 envelope to the same local key; once upgraded, that key is not
+downgraded. The previous build refuses v2 rather than rewriting it and dropping
+range data. The first ranged write requires Web Locks to coordinate with older
+tabs; without it the app leaves v1 bytes untouched. Update older open tabs before
+editing bookmarks.
 
 ## Validation boundary
 

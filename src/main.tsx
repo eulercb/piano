@@ -40,7 +40,7 @@ import { Score } from "./Score";
 import { DeferredStudioNoteAuthoring } from "./DeferredStudioNoteAuthoring";
 import { ScorePreparationGuide } from "./ScorePreparationGuide";
 import { PracticeLaunch } from "./PracticeLaunch";
-import { formatPracticeInterval, noteStartsInRange, type PracticeRange } from "./practiceRange";
+import { formatPracticeInterval, isPracticeRange, noteStartsInRange, type PracticeRange } from "./practiceRange";
 import { PracticeRoom, PracticePanel } from "./PracticeRoom";
 import { MidiConnection } from "./MidiConnection";
 import { initialMidiSnapshot, type MidiSnapshot } from "./midiInput";
@@ -351,18 +351,24 @@ export function App() {
     if (saved?.scoreXml !== undefined) safeDocument(saved.scoreXml);
     return saved;
   }
+  function validateBookmarkRange(target: Song, hand: PracticeHand, range?: PracticeRange) {
+    if (!range) return;
+    if (!isPracticeRange(range, duration(target))) throw Error("The bookmarked passage is outside this piece. Choose a new range.");
+    if (!target.notes.some(note => (hand === "both" || note.hand === hand) && noteStartsInRange(note, range)))
+      throw Error("No notes start in this passage for the bookmarked hand. Choose a different hand or passage.");
+  }
   async function saveBookmark(name: string) {
     const generation = importGeneration.current, playback = playbackGeneration.current;
     const current = () => generation === importGeneration.current && playback === playbackGeneration.current && currentSong.current === song && currentBookmarkSettings.current === bookmarkSettings;
     try {
-      if (practiceRange) throw Error("Temporary practice ranges are not stored in bookmarks. Choose Whole piece before saving a bookmark; your song is unchanged.");
       const saved = savedBookmarkSong(song.id);
       if (dirty || !saved) throw Error("Save this piece in Studio before bookmarking it. Your draft is unchanged.");
+      validateBookmarkRange(saved, hand, practiceRange);
       const revision = await songRevision(saved), draftRevision = await songRevision(song);
       if (!current()) return false;
       if (revision !== draftRevision) throw Error("Reopen the current library revision before bookmarking it. Your draft is unchanged.");
       const ok = await bookmarks.change([{ id: crypto.randomUUID(), name, songId: saved.id, title: saved.title,
-        revision, hand, mode, speed, countIn, repeat: repeatPassage }], undefined, () => {
+        revision, hand, mode, speed, countIn, repeat: repeatPassage, ...(practiceRange ? { range: practiceRange } : {}) }], undefined, () => {
         if (!current()) return false;
         const latest = savedBookmarkSong(saved.id);
         if (!latest || JSON.stringify(latest) !== JSON.stringify(saved))
@@ -400,6 +406,7 @@ export function App() {
       const revision = await songRevision(saved);
       if (!current()) return;
       if (revision !== bookmark.revision) throw Error("This saved piece has changed since the bookmark was made. Open it from Library and create a new bookmark, or restore its original project backup. No music was substituted.");
+      validateBookmarkRange(saved, bookmark.hand, bookmark.range);
       if (!mayReplaceCurrent()) return;
       // Re-read after the asynchronous digest and any native confirmation.
       const confirmed = savedBookmarkSong(saved.id);
@@ -408,9 +415,10 @@ export function App() {
       if (bookmarks.getSnapshot().blocked || !bookmarks.getSnapshot().bookmarks.some(item => JSON.stringify(item) === JSON.stringify(bookmark)))
         throw Error("The bookmark changed while opening. Choose it again.");
       select(confirmed, true);
+      setSelectedRange(bookmark.range ? { song: confirmed, range: bookmark.range } : undefined);
       setHand(bookmark.hand); setMode(bookmark.mode); setSpeed(bookmark.speed);
       setCountIn(bookmark.countIn); setRepeatPassage(bookmark.repeat); setPage("launch");
-      setNotice("Bookmark opened at the beginning, paused. Review your plan, then Start practice when ready.");
+      setNotice(`Bookmark opened at ${bookmark.range ? "the passage start" : "the beginning"}, paused. Review your plan, then Start practice when ready.`);
     } catch (error) { if (current()) setNotice(error instanceof Error ? error.message : "Bookmark could not be opened."); }
   }
   function input(p: number) {
@@ -968,6 +976,10 @@ export function App() {
       </div>
     </section>
   );
+  const canSavePracticeBookmark = !dirty && (song.id === demoSong.id || songs.some(item => item.id === song.id));
+  const practiceBookmarksPanel = (eligible: boolean) => <PracticeBookmarks store={bookmarks} onSave={saveBookmark} onRestore={restoreBookmark}
+    cannotSaveReason={!eligible ? "Choose a valid passage and a hand with notes before bookmarking." : undefined}
+    canSave={eligible && canSavePracticeBookmark} />;
   const practiceSettings = (
     <section className="settings">
       <h3>Your practice, your pace</h3>
@@ -1111,9 +1123,7 @@ export function App() {
       <p className="coming">
         Completed passes appear in Practice history. Recital saves feedback for the end so you can keep going.
       </p>
-      <PracticeBookmarks store={bookmarks} onSave={saveBookmark} onRestore={restoreBookmark}
-        cannotSaveReason={practiceRange ? "Temporary practice ranges are not stored in bookmarks. Choose Whole piece on the plan to bookmark its settings." : undefined}
-        canSave={!practiceRange && !dirty && (song.id === demoSong.id || songs.some(item => item.id === song.id))} />
+      {practiceBookmarksPanel(!practiceRange || song.notes.some(note => (hand === "both" || note.hand === hand) && noteStartsInRange(note, practiceRange)))}
     </section>
   );
   const recitalPanel = (
@@ -1325,7 +1335,7 @@ export function App() {
           {page === "launch" ? <PracticeLaunch song={song} range={practiceRange} onRange={changePracticeRange} dirty={dirty} hand={hand} mode={mode} speed={speed} countIn={countIn} muted={muted} repeat={repeatPassage} metronome={metronome}
             onHand={value => { reset(); setHand(value); }} onMode={value => { reset(); setMode(value); }}
             onSpeed={changeSpeed} onCountIn={value => { reset(); setCountIn(value); }} onMute={toggleMute}
-            onStart={startPractice} onLibrary={() => navigate("library")} onPrepare={() => navigate("prepare")} /> : page === "practice" ? (
+            renderBookmarks={practiceBookmarksPanel} onStart={startPractice} onLibrary={() => navigate("library")} onPrepare={() => navigate("prepare")} /> : page === "practice" ? (
             <PracticeRoom title={song.title} rangeLabel={practiceRange ? `${formatPracticeInterval(practiceRange.start, practiceRange.end)} passage` : undefined} hand={hand} mode={mode} speed={speed}
               showScore={practiceScore} hasScore={!!song.scoreXml} showFingers={showFingers}
               onScore={() => setPracticeScore(value => !value)}

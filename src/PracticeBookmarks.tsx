@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { exportBookmarks, MAX_BOOKMARK_BYTES, parseBookmarks, PracticeBookmarksStore, type PracticeBookmark } from "./practiceBookmarks";
 import { practiceHandName, practiceModeName } from "./practiceNextSteps";
+import { formatPracticeInterval } from "./practiceRange";
 import "./practiceBookmarks.css";
 export function PracticeBookmarks({ store, onSave, onRestore, canSave, cannotSaveReason }: {
   store: PracticeBookmarksStore; onSave?: (name: string) => Promise<boolean>;
@@ -23,7 +24,7 @@ export function PracticeBookmarks({ store, onSave, onRestore, canSave, cannotSav
   }
   return <section className="practice-bookmarks" aria-label="Practice bookmarks">
     <h3>Practice bookmarks</h3>
-    <p>Return to a saved piece or prepared passage with its settings. Opens at the beginning, paused.</p>
+    <p>Return to a saved piece or prepared passage with its settings. Opens paused at the beginning of that piece or passage.</p>
     {onSave && <div>
       <label>Bookmark name <input maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
       <button className="button light" disabled={busy || !canSave || !name.trim() || state.blocked} onClick={async () => {
@@ -34,7 +35,7 @@ export function PracticeBookmarks({ store, onSave, onRestore, canSave, cannotSav
     {state.message && <p role="status">{state.message}</p>}{message && <p role="status">{message}</p>}
     {!state.bookmarks.length && <p>No bookmarks yet. Save one in Practice setup.</p>}
     <ul>{state.bookmarks.map(b => <li key={b.id}>
-      <b>{b.name}</b><p>{b.title} · {practiceHandName(b.hand)} · {practiceModeName(b.mode)} · {b.speed}% · Count-in {b.countIn ? "on" : "off"} · Repeat {b.repeat ? "on" : "off"}</p>
+      <b>{b.name}</b><p>{b.title} · {b.range ? `${formatPracticeInterval(b.range.start, b.range.end)} passage` : "Whole piece"} · {practiceHandName(b.hand)} · {practiceModeName(b.mode)} · {b.speed}% · Count-in {b.countIn ? "on" : "off"} · Repeat {b.repeat ? "on" : "off"}</p>
       <button className="button light" disabled={busy || state.blocked} onClick={() => onRestore(b)}>Open {b.name}</button>{" "}
       <button className="text-button" disabled={busy || state.blocked} onClick={() => { setIncoming(null); setPending(b); }}>Delete {b.name}</button>
     </li>)}</ul>

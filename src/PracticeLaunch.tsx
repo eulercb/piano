@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, BookOpen, Hand, Headphones, Music2, Play, Volume2 } from "lucide-react";
 import type { Song } from "./music";
 import { formatTime, songDuration } from "./music";
@@ -17,11 +17,11 @@ const equalRange = (a?: PracticeRange, b?: PracticeRange) =>
   a === b || (!!a && !!b && a.start === b.start && a.end === b.end);
 const readSeconds = (value: string) => value.trim() === "" ? NaN : Number(value);
 
-export function PracticeLaunch({ song, dirty, hand, mode, speed, countIn, muted, repeat, metronome, range, onRange, onHand, onMode, onSpeed, onCountIn, onMute, onStart, onLibrary, onPrepare }: {
+export function PracticeLaunch({ song, dirty, hand, mode, speed, countIn, muted, repeat, metronome, range, onRange, onHand, onMode, onSpeed, onCountIn, onMute, onStart, onLibrary, onPrepare, renderBookmarks }: {
   song: Song; dirty: boolean; hand: PracticeHand; mode: PracticeMode; speed: number; countIn: boolean; muted: boolean; repeat: boolean; metronome: boolean;
   range?: PracticeRange; onRange?: (range?: PracticeRange) => void;
   onHand: (hand: PracticeHand) => void; onMode: (mode: PracticeMode) => void; onSpeed: (speed: number) => void;
-  onCountIn: (value: boolean) => void; onMute: () => void; onStart: () => void; onLibrary: () => void; onPrepare: () => void;
+  onCountIn: (value: boolean) => void; onMute: () => void; onStart: () => void; onLibrary: () => void; onPrepare: () => void; renderBookmarks?: (eligible: boolean) => ReactNode;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => { titleRef.current?.focus(); }, []);
@@ -62,7 +62,7 @@ export function PracticeLaunch({ song, dirty, hand, mode, speed, countIn, muted,
         {dirty && <p className="launch-draft">Practising your unsaved draft. Your original stays unchanged.</p>}
         <button className="button light" onClick={onLibrary}>Choose another piece</button>
         <button className="launch-text-button" onClick={onPrepare}><BookOpen size={16} /> Prepare a shorter passage</button>
-        <p className="launch-tip">{onRange ? "Open Studio to edit the piece. A practice range is temporary." : "A few comfortable notes are a good place to begin."}</p>
+        <p className="launch-tip">{onRange ? "Open Studio to edit the piece. A practice range leaves the saved piece unchanged." : "A few comfortable notes are a good place to begin."}</p>
       </section>
       <div className="launch-choices">
         {onRange && <fieldset className="launch-range" aria-describedby={helpId}>
@@ -115,5 +115,6 @@ export function PracticeLaunch({ song, dirty, hand, mode, speed, countIn, muted,
     <div className="launch-start"><div><strong>{hand === 'both' ? 'Both hands' : hand === 'left' ? 'Left hand' : 'Right hand'} · {speed}% speed · {modeName}</strong><p>{mode === 'listen' ? 'Listen to your chosen part.' : 'No piano nearby? Try the on-screen keys or A–; demo.'} {countIn ? 'Four beats to get ready.' : selectedRange ? 'Starts at the selected time.' : 'Starts from the beginning.'}</p>{(repeat || metronome) && <p>{repeat ? "Repeat is on. " : ""}{metronome ? "Metronome is on. " : ""}Change these in the room’s Setup.</p>}{!rangeError && !hasNotes && <p role="status">{selectedRange
       ? rangeNotes.length ? "No notes for this hand in the range. Choose another hand or range." : "No notes start in this range. Choose another range."
       : "No notes for this hand. Choose another hand or piece."}</p>}</div><button className="room-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={onMute}><Volume2 size={20} />{muted ? 'Sound off' : 'Sound on'}</button><button className="button launch-start-button" disabled={!hasNotes || !!rangeError} onClick={onStart}><Play size={20} /> Start practice <ArrowRight size={18} /></button></div>
+    {renderBookmarks?.(hasNotes && !rangeError)}
   </section>;
 }
